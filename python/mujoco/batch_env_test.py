@@ -60,6 +60,21 @@ TEST_XML_FREE = r"""
 </mujoco>
 """
 
+TEST_XML_PAIR = r"""
+<mujoco>
+  <worldbody>
+    <geom name="floor" type="plane" size="5 5 .1"/>
+    <body pos="0 0 .5">
+      <freejoint/>
+      <geom name="box" type="box" size=".1 .1 .1"/>
+    </body>
+  </worldbody>
+  <contact>
+    <pair geom1="floor" geom2="box" friction="0.7 0.01 0.002 0.001 0.0001"/>
+  </contact>
+</mujoco>
+"""
+
 TEST_XML_TWO_SITES = r"""
 <mujoco>
   <worldbody>
@@ -232,8 +247,10 @@ FIELD_COMPONENT_WIDTHS = {
     "body_iquat": 4,
     "body_inertia": 3,
     "dof_armature": 1,
+    "dof_frictionloss": 1,
     "gravity": 3,
     "geom_friction": 3,
+    "pair_friction": 5,
     "kp": 1,
     "kd": 1,
 }
@@ -249,12 +266,14 @@ REFRESH_FIELDS = (
 def _field_index_count(model, name):
   if name.startswith("body_"):
     return model.nbody
-  if name == "dof_armature":
+  if name in ("dof_armature", "dof_frictionloss"):
     return model.nv
   if name == "gravity":
     return 1
   if name == "geom_friction":
     return model.ngeom
+  if name == "pair_friction":
+    return model.npair
   if name in ("kp", "kd"):
     return model.nu
   raise ValueError(f"Unsupported field {name}")
@@ -303,6 +322,8 @@ def _set_model_field_indexed(model, name, indices, values):
     model.body_inertia[indices] = values
   elif name == "dof_armature":
     model.dof_armature[indices] = values
+  elif name == "dof_frictionloss":
+    model.dof_frictionloss[indices] = values
   elif name == "gravity":
     for idx, val in zip(indices, values.reshape(-1, 3)):
       if idx != 0:
@@ -310,6 +331,8 @@ def _set_model_field_indexed(model, name, indices, values):
       model.opt.gravity[:] = val
   elif name == "geom_friction":
     model.geom_friction[indices] = values
+  elif name == "pair_friction":
+    model.pair_friction[indices] = values
   elif name == "kp":
     for idx, val in zip(indices, values):
       model.actuator_gainprm[idx, 0] = val
@@ -319,6 +342,11 @@ def _set_model_field_indexed(model, name, indices, values):
       model.actuator_biasprm[idx, 2] = -val
   else:
     raise ValueError(f"Unsupported field {name}")
+
+
+def _model_for_field(name):
+  xml = TEST_XML_PAIR if name == "pair_friction" else TEST_XML
+  return mujoco.MjModel.from_xml_string(xml)
 
 
 class ConstructorTest(absltest.TestCase):
@@ -433,6 +461,7 @@ class ConstructorTest(absltest.TestCase):
           pool.get_field(1, "body_mass"),
           np.asarray(models[1].body_mass).reshape(-1),
       )
+
   def test_supported_fields(self):
     self.assertEqual(
         batch_env.SUPPORTED_FIELDS,
@@ -442,8 +471,10 @@ class ConstructorTest(absltest.TestCase):
             "body_iquat",
             "body_inertia",
             "dof_armature",
+            "dof_frictionloss",
             "gravity",
             "geom_friction",
+            "pair_friction",
             "kp",
             "kd",
         ),
@@ -999,6 +1030,62 @@ class PatchingTest(parameterized.TestCase):
       np.testing.assert_array_equal(pool.get_field(0, "body_mass"), original)
       np.testing.assert_array_equal(pool.get_field(2, "body_mass"), original)
 
+  def test_dof_frictionloss_target_only(self):
+    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    with batch_env.BatchEnvPool(model, nbatch=4, nthread=0) as pool:
+      original = pool.get_field(0, "dof_frictionloss").copy()
+      new_frictionloss = np.array(
+          [
+              [0.01, 0.02],
+              [0.03, 0.04],
+          ],
+          dtype=np.float64,
+      )
+      env_ids = np.array([1, 3], dtype=np.int32)
+      init = _rand_state(model, 2, self.rng)
+      pool.reset(
+          env_ids, init, randomization={"dof_frictionloss": new_frictionloss}
+      )
+      np.testing.assert_allclose(
+          pool.get_field(1, "dof_frictionloss"), new_frictionloss[0]
+      )
+      np.testing.assert_allclose(
+          pool.get_field(3, "dof_frictionloss"), new_frictionloss[1]
+      )
+      np.testing.assert_array_equal(
+          pool.get_field(0, "dof_frictionloss"), original
+      )
+      np.testing.assert_array_equal(
+          pool.get_field(2, "dof_frictionloss"), original
+      )
+
+  def test_pair_friction_target_only(self):
+    model = mujoco.MjModel.from_xml_string(TEST_XML_PAIR)
+    with batch_env.BatchEnvPool(model, nbatch=4, nthread=0) as pool:
+      original = pool.get_field(0, "pair_friction").copy()
+      new_friction = np.array(
+          [
+              [0.5, 0.01, 0.001, 0.0005, 0.0001],
+              [0.9, 0.02, 0.002, 0.0007, 0.0002],
+          ],
+          dtype=np.float64,
+      )
+      env_ids = np.array([1, 3], dtype=np.int32)
+      init = _rand_state(model, 2, self.rng)
+      pool.reset(env_ids, init, randomization={"pair_friction": new_friction})
+      np.testing.assert_allclose(
+          pool.get_field(1, "pair_friction"), new_friction[0]
+      )
+      np.testing.assert_allclose(
+          pool.get_field(3, "pair_friction"), new_friction[1]
+      )
+      np.testing.assert_array_equal(
+          pool.get_field(0, "pair_friction"), original
+      )
+      np.testing.assert_array_equal(
+          pool.get_field(2, "pair_friction"), original
+      )
+
   def test_body_iquat_target_only(self):
     model = mujoco.MjModel.from_xml_string(TEST_XML_FREE)
     with batch_env.BatchEnvPool(model, nbatch=4, nthread=0) as pool:
@@ -1147,7 +1234,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_get_field_indexed_single(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     index = min(1, _field_index_count(model, field_name) - 1)
     with batch_env.BatchEnvPool(model, nbatch=2, nthread=0) as pool:
       expected = _field_entries(pool, 0, field_name, model)[index]
@@ -1156,7 +1243,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_get_field_indexed_many(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     index_count = _field_index_count(model, field_name)
     indices = np.array([index_count - 1, 0], dtype=np.int32)
     with batch_env.BatchEnvPool(model, nbatch=2, nthread=0) as pool:
@@ -1166,7 +1253,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_single_target_only(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     index = min(1, _field_index_count(model, field_name) - 1)
     with batch_env.BatchEnvPool(model, nbatch=2, nthread=0) as pool:
       original_other = pool.get_field(0, field_name).copy()
@@ -1184,7 +1271,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_many_target_only(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     index_count = _field_index_count(model, field_name)
     indices = (
         np.array([0], dtype=np.int32)
@@ -1209,7 +1296,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_repeated_indices_last_wins(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     indices = np.array([0, 0], dtype=np.int32)
     with batch_env.BatchEnvPool(model, nbatch=2, nthread=0) as pool:
       original = _field_entries(pool, 1, field_name, model).copy()
@@ -1221,14 +1308,14 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_get_field_indexed_out_of_range_raises(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     with batch_env.BatchEnvPool(model, nbatch=2, nthread=0) as pool:
       with self.assertRaises(ValueError):
         pool.get_field_indexed(0, field_name, _field_index_count(model, field_name))
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_out_of_range_raises(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     width = FIELD_COMPONENT_WIDTHS[field_name]
     bad_index = _field_index_count(model, field_name)
     replacement = 1.0 if width == 1 else np.ones((width,), dtype=np.float64)
@@ -1238,7 +1325,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_single_wrong_shape_raises(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     width = FIELD_COMPONENT_WIDTHS[field_name]
     bad_value = (
         np.ones((2,), dtype=np.float64)
@@ -1251,7 +1338,7 @@ class IndexedFieldTest(parameterized.TestCase):
 
   @parameterized.parameters(*batch_env.SUPPORTED_FIELDS)
   def test_set_field_indexed_many_wrong_shape_raises(self, field_name):
-    model = mujoco.MjModel.from_xml_string(TEST_XML)
+    model = _model_for_field(field_name)
     width = FIELD_COMPONENT_WIDTHS[field_name]
     bad_value = (
         np.ones((3,), dtype=np.float64)

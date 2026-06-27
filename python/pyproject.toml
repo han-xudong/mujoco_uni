@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["absl-py", "setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mujoco-uni"
-version = "3.8.0.post1"
+version = "3.8.0.post2"
 authors = [
     {name = "TATP-233"},
 ]

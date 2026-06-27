@@ -68,7 +68,9 @@ enum class FieldId {
   kBodyIquat,
   kBodyInertia,
   kGeomFriction,
+  kPairFriction,
   kDofArmature,
+  kDofFrictionloss,
   kGravity,
   kKp,
   kKd,
@@ -86,8 +88,10 @@ constexpr FieldSpec kFieldSpecs[] = {
     {"body_iquat",    FieldId::kBodyIquat,    true},
     {"body_inertia",  FieldId::kBodyInertia,  true},
     {"dof_armature",  FieldId::kDofArmature,  true},
+    {"dof_frictionloss", FieldId::kDofFrictionloss, false},
     {"gravity",       FieldId::kGravity,      false},
     {"geom_friction", FieldId::kGeomFriction, false},
+    {"pair_friction", FieldId::kPairFriction, false},
     {"kp",            FieldId::kKp,           false},
     {"kd",            FieldId::kKd,           false},
 };
@@ -100,8 +104,10 @@ int FieldSize(FieldId id, const raw::MjModel* m) {
     case FieldId::kBodyIquat:    return 4 * m->nbody;
     case FieldId::kBodyInertia:  return 3 * m->nbody;
     case FieldId::kDofArmature:  return m->nv;
+    case FieldId::kDofFrictionloss: return m->nv;
     case FieldId::kGravity:      return 3;
     case FieldId::kGeomFriction: return 3 * m->ngeom;
+    case FieldId::kPairFriction: return 5 * m->npair;
     case FieldId::kKp:           return m->nu;
     case FieldId::kKd:           return m->nu;
   }
@@ -117,8 +123,11 @@ int FieldComponentWidth(FieldId id) {
       return 3;
     case FieldId::kBodyIquat:
       return 4;
+    case FieldId::kPairFriction:
+      return 5;
     case FieldId::kBodyMass:
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
     case FieldId::kKp:
     case FieldId::kKd:
       return 1;
@@ -134,11 +143,14 @@ int FieldIndexCount(FieldId id, const raw::MjModel* m) {
     case FieldId::kBodyInertia:
       return m->nbody;
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
       return m->nv;
     case FieldId::kGravity:
       return 1;
     case FieldId::kGeomFriction:
       return m->ngeom;
+    case FieldId::kPairFriction:
+      return m->npair;
     case FieldId::kKp:
     case FieldId::kKd:
       return m->nu;
@@ -154,8 +166,10 @@ mjtNum* ContiguousFieldPtr(FieldId id, raw::MjModel* m) {
     case FieldId::kBodyIquat:    return m->body_iquat;
     case FieldId::kBodyInertia:  return m->body_inertia;
     case FieldId::kDofArmature:  return m->dof_armature;
+    case FieldId::kDofFrictionloss: return m->dof_frictionloss;
     case FieldId::kGravity:      return m->opt.gravity;
     case FieldId::kGeomFriction: return m->geom_friction;
+    case FieldId::kPairFriction: return m->pair_friction;
     case FieldId::kKp:
     case FieldId::kKd:
       return nullptr;
@@ -174,8 +188,10 @@ void CopyFieldOut(FieldId id, const raw::MjModel* m, mjtNum* dst) {
     case FieldId::kBodyIquat:
     case FieldId::kBodyInertia:
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
     case FieldId::kGravity:
     case FieldId::kGeomFriction:
+    case FieldId::kPairFriction:
       mju_copy(dst, ContiguousFieldPtr(id, m), FieldSize(id, m));
       return;
 
@@ -200,8 +216,10 @@ void WriteField(FieldId id, raw::MjModel* m, const mjtNum* src) {
     case FieldId::kBodyIquat:
     case FieldId::kBodyInertia:
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
     case FieldId::kGravity:
     case FieldId::kGeomFriction:
+    case FieldId::kPairFriction:
       mju_copy(ContiguousFieldPtr(id, m), src, FieldSize(id, m));
       return;
 
@@ -229,8 +247,10 @@ void CopyIndexedFieldOut(FieldId id, const raw::MjModel* m, int index,
     case FieldId::kBodyIquat:
     case FieldId::kBodyInertia:
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
     case FieldId::kGravity:
     case FieldId::kGeomFriction:
+    case FieldId::kPairFriction:
       mju_copy(dst, ContiguousFieldPtr(id, m) + static_cast<size_t>(index) * width,
                width);
       return;
@@ -254,8 +274,10 @@ void WriteIndexedField(FieldId id, raw::MjModel* m, int index,
     case FieldId::kBodyIquat:
     case FieldId::kBodyInertia:
     case FieldId::kDofArmature:
+    case FieldId::kDofFrictionloss:
     case FieldId::kGravity:
     case FieldId::kGeomFriction:
+    case FieldId::kPairFriction:
       mju_copy(ContiguousFieldPtr(id, m) + static_cast<size_t>(index) * width, src,
                width);
       return;
