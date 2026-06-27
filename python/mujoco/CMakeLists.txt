@@ -286,7 +286,7 @@ else()
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/codegen/generate_enum_traits.py
   )
   add_library(enum_traits INTERFACE)
-  target_sources(enum_traits INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/enum_traits.h)
+  target_sources(enum_traits INTERFACE enum_traits.h)
   target_include_directories(
     enum_traits INTERFACE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
   )
@@ -304,7 +304,7 @@ else()
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/codegen/generate_function_traits.py
   )
   add_library(function_traits INTERFACE)
-  target_sources(function_traits INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/function_traits.h)
+  target_sources(function_traits INTERFACE function_traits.h)
   target_include_directories(
     function_traits INTERFACE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
   )
@@ -509,9 +509,6 @@ mujoco_pybind11_module(
   specs_wrapper.h
   specs_wrapper.cc
   specs.cc.inc
-)
-target_include_directories(
-  _specs PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
 )
 target_link_libraries(
   _specs
